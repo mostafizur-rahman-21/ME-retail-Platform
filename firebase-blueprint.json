@@ -1,0 +1,297 @@
+{
+  "entities": {
+    "UserWorkspace": {
+      "title": "UserWorkspace",
+      "description": "Shared ME Platform workspace configuration, ads settings, and runtime controls.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "description": "Shared workspace identifier." },
+        "userId": { "type": "string", "description": "Firebase Auth UID of workspace creator/owner." },
+        "displayName": { "type": "string", "description": "Workspace display title." },
+        "shopName": { "type": "string", "description": "Organization or shop display title." },
+        "apiBaseUrl": { "type": "string", "description": "Centralized Laravel API base URL." },
+        "paymentGatewayUrl": { "type": "string", "description": "Self-hosted UPI payment gateway URL." },
+        "emergencyUpiPause": { "type": "boolean", "description": "Global emergency UPI pause toggle." },
+        "bannerTitle": { "type": "string", "description": "Home promotional banner headline." },
+        "bannerImageUrl": { "type": "string", "description": "Promotional banner image URL or local file URI." },
+        "textAdLine": { "type": "string", "description": "Single-line broadcast announcement ticker." },
+        "minApkVersion": { "type": "string", "description": "Minimum supported APK version string." },
+        "joinCodeHash": { "type": "string", "description": "SHA-256 hash of workspace enrollment join code." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": [
+        "workspaceId", "userId", "displayName",
+        "shopName", "apiBaseUrl", "paymentGatewayUrl", "emergencyUpiPause",
+        "bannerTitle", "bannerImageUrl", "textAdLine", "minApkVersion",
+        "joinCodeHash", "createdAt", "updatedAt"
+      ]
+    },
+    "WorkspaceMember": {
+      "title": "WorkspaceMember",
+      "description": "Authorized Firebase Auth member device/user record within a shared workspace.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of member." },
+        "workspaceId": { "type": "string", "description": "Parent workspace ID." },
+        "joinCodeHash": { "type": "string", "description": "SHA-256 hash verified against parent workspace." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "workspaceId", "joinCodeHash", "createdAt", "updatedAt"]
+    },
+    "PlatformAccount": {
+      "title": "PlatformAccount",
+      "description": "Managed Admin, Dealer, or Retailer account within the shared distribution network.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "shopName": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "dealer", "retailer"] },
+        "dealerCode": { "type": "string" },
+        "dealerId": { "type": "string" },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "suspended", "rejected"] },
+        "creditLimit": { "type": "number" },
+        "rankingEnabled": { "type": "boolean" },
+        "banned": { "type": "boolean" },
+        "licenseDetails": { "type": "string" },
+        "address": { "type": "string" },
+        "lockedDeviceId": { "type": "string" },
+        "passwordHash": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "name", "shopName", "phone", "email", "role",
+        "approvalStatus", "creditLimit", "rankingEnabled", "banned",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "DealerBankAccount": {
+      "title": "DealerBankAccount",
+      "description": "Receiving UPI bank account assigned to a dealer.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dealerId": { "type": "string" },
+        "label": { "type": "string" },
+        "upiId": { "type": "string" },
+        "gatewayAccountId": { "type": "integer" },
+        "dailyLimit": { "type": "number" },
+        "selected": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "dealerId", "label", "upiId", "dailyLimit", "selected", "active", "createdAt", "updatedAt"]
+    },
+    "CatalogItem": {
+      "title": "CatalogItem",
+      "description": "Wholesale catalog item with live pricing and stock status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dealerId": { "type": "string" },
+        "name": { "type": "string" },
+        "unit": { "type": "string" },
+        "livePrice": { "type": "number" },
+        "stockQty": { "type": "integer" },
+        "stockStatus": { "type": "string", "enum": ["in_stock", "low_stock", "out_of_stock"] },
+        "active": { "type": "boolean" },
+        "imageUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "dealerId", "name", "unit", "livePrice", "stockQty", "stockStatus", "active", "createdAt", "updatedAt"]
+    },
+    "WholesaleOrder": {
+      "title": "WholesaleOrder",
+      "description": "Wholesale restock order with negotiated line items and payment classification.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "orderNumber": { "type": "string" },
+        "dealerId": { "type": "string" },
+        "retailerId": { "type": "string" },
+        "retailerName": { "type": "string" },
+        "status": { "type": "string", "enum": ["requested", "accepted", "rejected", "delivered"] },
+        "paymentMode": { "type": "string", "enum": ["unassigned", "credit", "cash"] },
+        "subtotal": { "type": "number" },
+        "finalTotal": { "type": "number" },
+        "dealerNote": { "type": "string" },
+        "lineItems": { "type": "array" },
+        "acceptedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "orderNumber", "dealerId", "retailerId", "retailerName",
+        "status", "paymentMode", "subtotal", "finalTotal", "dealerNote",
+        "lineItems", "createdAt", "updatedAt"
+      ]
+    },
+    "UpiPayment": {
+      "title": "UpiPayment",
+      "description": "Retailer UPI checkout transaction routed to dealer active UPI bank account.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dealerId": { "type": "string" },
+        "retailerId": { "type": "string" },
+        "retailerName": { "type": "string" },
+        "shopName": { "type": "string" },
+        "phone": { "type": "string" },
+        "bankAccountId": { "type": "string" },
+        "targetUpiId": { "type": "string" },
+        "gatewayOrderId": { "type": "string" },
+        "checkoutUrl": { "type": "string" },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["initiated", "pending_dealer_confirm", "confirmed", "rejected"] },
+        "confirmedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "dealerId", "retailerId", "retailerName", "shopName",
+        "phone", "bankAccountId", "targetUpiId", "gatewayOrderId", "checkoutUrl",
+        "amount", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "LedgerEntry": {
+      "title": "LedgerEntry",
+      "description": "Khata ledger accounting entry with exact balance_effect and soft-delete support.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dealerId": { "type": "string" },
+        "retailerId": { "type": "string" },
+        "orderId": { "type": "string" },
+        "upiPaymentId": { "type": "string" },
+        "entryType": { "type": "string", "enum": ["credit_order", "cash_order", "upi_payment", "cash_payment"] },
+        "amount": { "type": "number" },
+        "balanceEffect": { "type": "number" },
+        "note": { "type": "string" },
+        "byAdmin": { "type": "boolean" },
+        "deleted": { "type": "boolean" },
+        "deletedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "dealerId", "retailerId", "entryType", "amount",
+        "balanceEffect", "note", "byAdmin", "deleted", "createdAt", "updatedAt"
+      ]
+    },
+    "OfflineLifting": {
+      "title": "OfflineLifting",
+      "description": "Walk-in or phone purchase recorded by dealer/admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dealerId": { "type": "string" },
+        "retailerId": { "type": "string" },
+        "retailerName": { "type": "string" },
+        "itemId": { "type": "string" },
+        "itemName": { "type": "string" },
+        "unit": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "unitPrice": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "paymentMode": { "type": "string", "enum": ["credit", "cash"] },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "dealerId", "retailerId", "retailerName", "itemId",
+        "itemName", "unit", "quantity", "unitPrice", "totalAmount",
+        "paymentMode", "note", "createdAt", "updatedAt"
+      ]
+    },
+    "FeatureFlag": {
+      "title": "FeatureFlag",
+      "description": "3-state remote feature flag (active, maintenance, hidden) scoped globally, per dealer, or per retailer.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "scope": { "type": "string", "enum": ["global", "dealer", "retailer"] },
+        "targetId": { "type": "string" },
+        "moduleKey": { "type": "string" },
+        "state": { "type": "string", "enum": ["active", "maintenance", "hidden"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "scope", "targetId", "moduleKey", "state", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable audit record capturing before/after state transitions.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "beforeSummary": { "type": "string" },
+        "afterSummary": { "type": "string" },
+        "byAdmin": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "actorName", "actorRole", "action", "targetType",
+        "targetId", "beforeSummary", "afterSummary", "byAdmin", "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/UserWorkspace" },
+      "description": "Shared ME Platform workspace configuration synced across devices."
+    },
+    "/workspaces/{workspaceId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/WorkspaceMember" },
+      "description": "Join-code verified member devices authorized to read/write in the shared workspace."
+    },
+    "/workspaces/{workspaceId}/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/PlatformAccount" },
+      "description": "Managed Admin, Dealer, and Retailer accounts synced across devices."
+    },
+    "/workspaces/{workspaceId}/bank_accounts/{bankAccountId}": {
+      "schema": { "$ref": "#/entities/DealerBankAccount" },
+      "description": "Receiving UPI bank accounts for dealers."
+    },
+    "/workspaces/{workspaceId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/CatalogItem" },
+      "description": "Live wholesale catalog items."
+    },
+    "/workspaces/{workspaceId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/WholesaleOrder" },
+      "description": "Wholesale restock orders."
+    },
+    "/workspaces/{workspaceId}/upi_payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/UpiPayment" },
+      "description": "UPI checkout payments."
+    },
+    "/workspaces/{workspaceId}/ledger_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/LedgerEntry" },
+      "description": "Khata accounting ledger entries (soft-delete only)."
+    },
+    "/workspaces/{workspaceId}/offline_liftings/{liftingId}": {
+      "schema": { "$ref": "#/entities/OfflineLifting" },
+      "description": "Offline walk-in and phone liftings."
+    },
+    "/workspaces/{workspaceId}/feature_flags/{flagId}": {
+      "schema": { "$ref": "#/entities/FeatureFlag" },
+      "description": "3-state remote feature flags."
+    },
+    "/workspaces/{workspaceId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable audit log entries."
+    }
+  }
+}

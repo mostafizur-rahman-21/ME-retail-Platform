@@ -1,0 +1,502 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isWorkspaceMember(workspaceId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid));
+    }
+
+    function isValidUserWorkspace(data, workspaceId) {
+      return data.workspaceId == workspaceId &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 100 &&
+        data.apiBaseUrl is string && data.apiBaseUrl.size() >= 1 && data.apiBaseUrl.size() <= 300 &&
+        data.paymentGatewayUrl is string && data.paymentGatewayUrl.size() >= 1 && data.paymentGatewayUrl.size() <= 300 &&
+        data.emergencyUpiPause is bool &&
+        data.bannerTitle is string && data.bannerTitle.size() <= 140 &&
+        data.bannerImageUrl is string && data.bannerImageUrl.size() <= 500 &&
+        data.textAdLine is string && data.textAdLine.size() <= 240 &&
+        data.minApkVersion is string && data.minApkVersion.size() >= 1 && data.minApkVersion.size() <= 30 &&
+        data.joinCodeHash is string && data.joinCodeHash.size() >= 16 && data.joinCodeHash.size() <= 128 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWorkspaceMember(data, memberUid, workspaceId) {
+      return data.userId == memberUid &&
+        data.workspaceId == workspaceId &&
+        data.joinCodeHash is string && data.joinCodeHash.size() >= 16 && data.joinCodeHash.size() <= 128 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPlatformAccount(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 100 &&
+        data.phone is string && data.phone.size() >= 3 && data.phone.size() <= 25 &&
+        data.email is string && data.email.size() <= 120 &&
+        data.role in ['admin', 'dealer', 'retailer'] &&
+        (!('dealerCode' in data) || (data.dealerCode is string && data.dealerCode.size() >= 1 && data.dealerCode.size() <= 40)) &&
+        (!('dealerId' in data) || (data.dealerId is string && data.dealerId.size() >= 1 && data.dealerId.size() <= 128)) &&
+        data.approvalStatus in ['pending', 'approved', 'suspended', 'rejected'] &&
+        (data.creditLimit is int || data.creditLimit is float) && data.creditLimit >= 0 &&
+        data.rankingEnabled is bool &&
+        data.banned is bool &&
+        (!('licenseDetails' in data) || (data.licenseDetails is string && data.licenseDetails.size() <= 200)) &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 240)) &&
+        (!('lockedDeviceId' in data) || (data.lockedDeviceId is string && data.lockedDeviceId.size() <= 128)) &&
+        (!('passwordHash' in data) || (data.passwordHash is string && data.passwordHash.size() <= 128)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDealerBankAccount(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.dealerId is string && data.dealerId.size() >= 1 && data.dealerId.size() <= 128 &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 80 &&
+        data.upiId is string && data.upiId.size() >= 3 && data.upiId.size() <= 100 &&
+        (!('gatewayAccountId' in data) || (data.gatewayAccountId is int && data.gatewayAccountId >= 0)) &&
+        (data.dailyLimit is int || data.dailyLimit is float) && data.dailyLimit >= 0 &&
+        data.selected is bool &&
+        data.active is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCatalogItem(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.dealerId is string && data.dealerId.size() >= 1 && data.dealerId.size() <= 128 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 30 &&
+        (data.livePrice is int || data.livePrice is float) && data.livePrice >= 0 &&
+        data.stockQty is int && data.stockQty >= 0 &&
+        data.stockStatus in ['in_stock', 'low_stock', 'out_of_stock'] &&
+        data.active is bool &&
+        (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 500)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWholesaleOrder(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.orderNumber is string && data.orderNumber.size() >= 1 && data.orderNumber.size() <= 40 &&
+        data.dealerId is string && data.dealerId.size() >= 1 && data.dealerId.size() <= 128 &&
+        data.retailerId is string && data.retailerId.size() >= 1 && data.retailerId.size() <= 128 &&
+        data.retailerName is string && data.retailerName.size() >= 1 && data.retailerName.size() <= 100 &&
+        data.status in ['requested', 'accepted', 'rejected', 'delivered'] &&
+        data.paymentMode in ['unassigned', 'credit', 'cash'] &&
+        (data.subtotal is int || data.subtotal is float) && data.subtotal >= 0 &&
+        (data.finalTotal is int || data.finalTotal is float) && data.finalTotal >= 0 &&
+        data.dealerNote is string && data.dealerNote.size() <= 300 &&
+        data.lineItems is list && data.lineItems.size() <= 30 &&
+        (data.lineItems.size() == 0 || data.lineItems[0] is map) &&
+        (!('acceptedAt' in data) || isValidTimestamp(data.acceptedAt)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUpiPayment(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.dealerId is string && data.dealerId.size() >= 1 && data.dealerId.size() <= 128 &&
+        data.retailerId is string && data.retailerId.size() >= 1 && data.retailerId.size() <= 128 &&
+        data.retailerName is string && data.retailerName.size() >= 1 && data.retailerName.size() <= 100 &&
+        data.shopName is string && data.shopName.size() >= 1 && data.shopName.size() <= 100 &&
+        data.phone is string && data.phone.size() <= 25 &&
+        data.bankAccountId is string && data.bankAccountId.size() >= 1 && data.bankAccountId.size() <= 128 &&
+        data.targetUpiId is string && data.targetUpiId.size() >= 3 && data.targetUpiId.size() <= 100 &&
+        data.gatewayOrderId is string && data.gatewayOrderId.size() >= 1 && data.gatewayOrderId.size() <= 80 &&
+        data.checkoutUrl is string && data.checkoutUrl.size() <= 500 &&
+        (data.amount is int || data.amount is float) && data.amount > 0 &&
+        data.status in ['initiated', 'pending_dealer_confirm', 'confirmed', 'rejected'] &&
+        (!('confirmedAt' in data) || isValidTimestamp(data.confirmedAt)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLedgerEntry(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.dealerId is string && data.dealerId.size() >= 1 && data.dealerId.size() <= 128 &&
+        data.retailerId is string && data.retailerId.size() >= 1 && data.retailerId.size() <= 128 &&
+        (!('orderId' in data) || (data.orderId is string && data.orderId.size() >= 1 && data.orderId.size() <= 128)) &&
+        (!('upiPaymentId' in data) || (data.upiPaymentId is string && data.upiPaymentId.size() >= 1 && data.upiPaymentId.size() <= 128)) &&
+        data.entryType in ['credit_order', 'cash_order', 'upi_payment', 'cash_payment'] &&
+        (data.amount is int || data.amount is float) && data.amount >= 0 &&
+        (data.balanceEffect is int || data.balanceEffect is float) &&
+        data.note is string && data.note.size() <= 300 &&
+        data.byAdmin is bool &&
+        data.deleted is bool &&
+        (!('deletedAt' in data) || isValidTimestamp(data.deletedAt)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidOfflineLifting(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.dealerId is string && data.dealerId.size() >= 1 && data.dealerId.size() <= 128 &&
+        data.retailerId is string && data.retailerId.size() >= 1 && data.retailerId.size() <= 128 &&
+        data.retailerName is string && data.retailerName.size() >= 1 && data.retailerName.size() <= 100 &&
+        data.itemId is string && data.itemId.size() >= 1 && data.itemId.size() <= 128 &&
+        data.itemName is string && data.itemName.size() >= 1 && data.itemName.size() <= 100 &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 30 &&
+        data.quantity is int && data.quantity > 0 &&
+        (data.unitPrice is int || data.unitPrice is float) && data.unitPrice >= 0 &&
+        (data.totalAmount is int || data.totalAmount is float) && data.totalAmount >= 0 &&
+        data.paymentMode in ['credit', 'cash'] &&
+        data.note is string && data.note.size() <= 240 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFeatureFlag(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.scope in ['global', 'dealer', 'retailer'] &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+        data.moduleKey is string && data.moduleKey.size() >= 1 && data.moduleKey.size() <= 60 &&
+        data.state in ['active', 'maintenance', 'hidden'] &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAuditLog(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80 &&
+        data.actorRole is string && data.actorRole.size() >= 1 && data.actorRole.size() <= 30 &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+        data.targetType is string && data.targetType.size() >= 1 && data.targetType.size() <= 60 &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+        data.beforeSummary is string && data.beforeSummary.size() <= 500 &&
+        data.afterSummary is string && data.afterSummary.size() <= 500 &&
+        data.byAdmin is bool &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    match /workspaces/{workspaceId} {
+      // Root workspace document stores only non-PII organizational config and joinCodeHash.
+      allow get: if isSignedIn() && isValidId(workspaceId);
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(workspaceId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().keys().hasAll([
+          'workspaceId', 'userId', 'displayName',
+          'shopName', 'apiBaseUrl', 'paymentGatewayUrl', 'emergencyUpiPause',
+          'bannerTitle', 'bannerImageUrl', 'textAdLine', 'minApkVersion',
+          'joinCodeHash', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'workspaceId', 'userId', 'displayName',
+          'shopName', 'apiBaseUrl', 'paymentGatewayUrl', 'emergencyUpiPause',
+          'bannerTitle', 'bannerImageUrl', 'textAdLine', 'minApkVersion',
+          'joinCodeHash', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidUserWorkspace(incoming(), workspaceId);
+
+      allow update: if isWorkspaceMember(workspaceId) && isValidId(workspaceId) &&
+        isValidUserWorkspace(incoming(), workspaceId) &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().userId == existing().userId &&
+        incoming().joinCodeHash == existing().joinCodeHash &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'shopName', 'apiBaseUrl', 'paymentGatewayUrl',
+          'emergencyUpiPause', 'bannerTitle', 'bannerImageUrl', 'textAdLine',
+          'minApkVersion', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+
+      match /members/{memberUid} {
+        allow get: if isOwner(memberUid) && isValidId(memberUid);
+        allow list: if isSignedIn() && existing().userId == request.auth.uid;
+        allow create: if isOwner(memberUid) && isValidId(memberUid) &&
+          incoming().keys().hasAll([
+            'userId', 'workspaceId', 'joinCodeHash', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'workspaceId', 'joinCodeHash', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidWorkspaceMember(incoming(), memberUid, workspaceId) &&
+          incoming().joinCodeHash == get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.joinCodeHash;
+
+        allow update: if isOwner(memberUid) && isValidId(memberUid) &&
+          isValidWorkspaceMember(incoming(), memberUid, workspaceId) &&
+          incoming().userId == existing().userId &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().joinCodeHash == existing().joinCodeHash &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt']);
+
+        allow delete: if isOwner(memberUid) && isValidId(memberUid);
+      }
+
+      match /accounts/{accountId} {
+        allow get: if isWorkspaceMember(workspaceId) && isValidId(accountId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isWorkspaceMember(workspaceId) && isValidId(accountId) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll([
+            'userId', 'name', 'shopName', 'phone', 'email', 'role',
+            'approvalStatus', 'creditLimit', 'rankingEnabled', 'banned',
+            'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'name', 'shopName', 'phone', 'email', 'role',
+            'dealerCode', 'dealerId', 'approvalStatus', 'creditLimit',
+            'rankingEnabled', 'banned', 'licenseDetails', 'address',
+            'lockedDeviceId', 'passwordHash', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidPlatformAccount(incoming());
+
+        allow update: if isWorkspaceMember(workspaceId) && isValidId(accountId) &&
+          isValidPlatformAccount(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'shopName', 'phone', 'email', 'role', 'dealerCode',
+            'dealerId', 'approvalStatus', 'creditLimit', 'rankingEnabled',
+            'banned', 'licenseDetails', 'address', 'lockedDeviceId', 'passwordHash', 'updatedAt'
+          ]);
+
+        allow delete: if isWorkspaceMember(workspaceId) && isValidId(accountId) &&
+          existing().role != 'admin' && accountId != 'admin_owner';
+      }
+
+      match /bank_accounts/{bankAccountId} {
+        allow get: if isWorkspaceMember(workspaceId) && isValidId(bankAccountId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isWorkspaceMember(workspaceId) && isValidId(bankAccountId) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll([
+            'userId', 'dealerId', 'label', 'upiId', 'dailyLimit',
+            'selected', 'active', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'dealerId', 'label', 'upiId', 'gatewayAccountId',
+            'dailyLimit', 'selected', 'active', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidDealerBankAccount(incoming());
+
+        allow update: if isWorkspaceMember(workspaceId) && isValidId(bankAccountId) &&
+          isValidDealerBankAccount(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'dealerId', 'label', 'upiId', 'gatewayAccountId',
+            'dailyLimit', 'selected', 'active', 'updatedAt'
+          ]);
+
+        allow delete: if isWorkspaceMember(workspaceId) && isValidId(bankAccountId);
+      }
+
+      match /items/{itemId} {
+        allow get: if isWorkspaceMember(workspaceId) && isValidId(itemId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isWorkspaceMember(workspaceId) && isValidId(itemId) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll([
+            'userId', 'dealerId', 'name', 'unit', 'livePrice', 'stockQty',
+            'stockStatus', 'active', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'dealerId', 'name', 'unit', 'livePrice', 'stockQty',
+            'stockStatus', 'active', 'imageUrl', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidCatalogItem(incoming());
+
+        allow update: if isWorkspaceMember(workspaceId) && isValidId(itemId) &&
+          isValidCatalogItem(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'dealerId', 'name', 'unit', 'livePrice', 'stockQty',
+            'stockStatus', 'active', 'imageUrl', 'updatedAt'
+          ]);
+
+        allow delete: if isWorkspaceMember(workspaceId) && isValidId(itemId);
+      }
+
+      match /orders/{orderId} {
+        allow get: if isWorkspaceMember(workspaceId) && isValidId(orderId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isWorkspaceMember(workspaceId) && isValidId(orderId) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll([
+            'userId', 'orderNumber', 'dealerId', 'retailerId', 'retailerName',
+            'status', 'paymentMode', 'subtotal', 'finalTotal', 'dealerNote',
+            'lineItems', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'orderNumber', 'dealerId', 'retailerId', 'retailerName',
+            'status', 'paymentMode', 'subtotal', 'finalTotal', 'dealerNote',
+            'lineItems', 'acceptedAt', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidWholesaleOrder(incoming());
+
+        allow update: if isWorkspaceMember(workspaceId) && isValidId(orderId) &&
+          isValidWholesaleOrder(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().orderNumber == existing().orderNumber &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'paymentMode', 'finalTotal', 'dealerNote',
+            'lineItems', 'acceptedAt', 'updatedAt'
+          ]);
+
+        allow delete: if false;
+      }
+
+      match /upi_payments/{paymentId} {
+        allow get: if isWorkspaceMember(workspaceId) && isValidId(paymentId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isWorkspaceMember(workspaceId) && isValidId(paymentId) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll([
+            'userId', 'dealerId', 'retailerId', 'retailerName', 'shopName',
+            'phone', 'bankAccountId', 'targetUpiId', 'gatewayOrderId',
+            'checkoutUrl', 'amount', 'status', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'dealerId', 'retailerId', 'retailerName', 'shopName',
+            'phone', 'bankAccountId', 'targetUpiId', 'gatewayOrderId',
+            'checkoutUrl', 'amount', 'status', 'confirmedAt', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidUpiPayment(incoming());
+
+        allow update: if isWorkspaceMember(workspaceId) && isValidId(paymentId) &&
+          isValidUpiPayment(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().gatewayOrderId == existing().gatewayOrderId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'confirmedAt', 'updatedAt'
+          ]);
+
+        allow delete: if false;
+      }
+
+      match /ledger_entries/{entryId} {
+        allow get: if isWorkspaceMember(workspaceId) && isValidId(entryId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isWorkspaceMember(workspaceId) && isValidId(entryId) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll([
+            'userId', 'dealerId', 'retailerId', 'entryType', 'amount',
+            'balanceEffect', 'note', 'byAdmin', 'deleted', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'dealerId', 'retailerId', 'orderId', 'upiPaymentId',
+            'entryType', 'amount', 'balanceEffect', 'note', 'byAdmin',
+            'deleted', 'deletedAt', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidLedgerEntry(incoming());
+
+        allow update: if isWorkspaceMember(workspaceId) && isValidId(entryId) &&
+          isValidLedgerEntry(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'entryType', 'balanceEffect', 'note', 'byAdmin',
+            'deleted', 'deletedAt', 'updatedAt'
+          ]);
+
+        // Financial ledger records are never physically deleted (soft delete only)
+        allow delete: if false;
+      }
+
+      match /offline_liftings/{liftingId} {
+        allow get: if isWorkspaceMember(workspaceId) && isValidId(liftingId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isWorkspaceMember(workspaceId) && isValidId(liftingId) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll([
+            'userId', 'dealerId', 'retailerId', 'retailerName', 'itemId',
+            'itemName', 'unit', 'quantity', 'unitPrice', 'totalAmount',
+            'paymentMode', 'note', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'dealerId', 'retailerId', 'retailerName', 'itemId',
+            'itemName', 'unit', 'quantity', 'unitPrice', 'totalAmount',
+            'paymentMode', 'note', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidOfflineLifting(incoming());
+
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /feature_flags/{flagId} {
+        allow get: if isWorkspaceMember(workspaceId) && isValidId(flagId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isWorkspaceMember(workspaceId) && isValidId(flagId) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll([
+            'userId', 'scope', 'targetId', 'moduleKey', 'state', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'scope', 'targetId', 'moduleKey', 'state', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidFeatureFlag(incoming());
+
+        allow update: if isWorkspaceMember(workspaceId) && isValidId(flagId) &&
+          isValidFeatureFlag(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'state', 'updatedAt'
+          ]);
+
+        allow delete: if isWorkspaceMember(workspaceId) && isValidId(flagId);
+      }
+
+      match /audit_logs/{logId} {
+        allow get: if isWorkspaceMember(workspaceId) && isValidId(logId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isWorkspaceMember(workspaceId) && isValidId(logId) &&
+          incoming().userId == request.auth.uid &&
+          incoming().keys().hasAll([
+            'userId', 'actorName', 'actorRole', 'action', 'targetType',
+            'targetId', 'beforeSummary', 'afterSummary', 'byAdmin', 'createdAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'actorName', 'actorRole', 'action', 'targetType',
+            'targetId', 'beforeSummary', 'afterSummary', 'byAdmin', 'createdAt'
+          ]) &&
+          isValidAuditLog(incoming());
+
+        // Immutable audit trail
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

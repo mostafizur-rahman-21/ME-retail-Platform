@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Bold wholesale storefront / ledger cube emblem centered inside 66dp safe zone -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M31,34 L77,34 L81,46 C81,49.3 78.3,52 75,52 C73.2,52 71.6,51.2 70.5,49.9 C69.4,51.2 67.8,52 66,52 C64.2,52 62.6,51.2 61.5,49.9 C60.4,51.2 58.8,52 57,52 C55.2,52 53.6,51.2 52.5,49.9 C51.4,51.2 49.8,52 48,52 C46.2,52 44.6,51.2 43.5,49.9 C42.4,51.2 40.8,52 39,52 C37.2,52 35.6,51.2 34.5,49.9 C33.4,51.2 31.8,52 30,52 C28.2,52 27,49.3 27,46 Z" />
+    <path
+        android:fillColor="#E3F2FD"
+        android:pathData="M33,55 L75,55 L75,74 C75,75.7 73.7,77 72,77 L36,77 C34.3,77 33,75.7 33,74 Z" />
+    <!-- Bold Rupee / Ledger Accent Pill -->
+    <path
+        android:fillColor="#1E40AF"
+        android:pathData="M43,60 L65,60 L65,63 L56.8,63 C57.8,64 58.5,65.2 58.8,66.6 L65,66.6 L65,69.2 L58.7,69.2 C58.1,71.8 55.9,73.5 52.8,73.8 L59.4,77 L54.2,77 L47.2,73.5 L47.2,71.1 L51.4,71.1 C53.4,71.1 54.8,70.3 55.3,69.2 L43,69.2 L43,66.6 L55.2,66.6 C54.7,65.3 53.3,64.4 51.4,64.4 L43,64.4 Z" />
+</vector>
