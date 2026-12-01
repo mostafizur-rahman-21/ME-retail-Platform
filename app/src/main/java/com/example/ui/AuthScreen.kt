@@ -418,54 +418,6 @@ fun PlatformLoginScreen(
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var showRegisterDialog by remember { mutableStateOf(false) }
-    var showWorkspaceDialog by remember { mutableStateOf(false) }
-
-    if (showWorkspaceDialog) {
-        var wsIdInput by remember { mutableStateOf(snapshot.workspaceId) }
-        var joinCodeInput by remember { mutableStateOf(AppConfig.DEFAULT_WORKSPACE_JOIN_CODE) }
-        AlertDialog(
-            onDismissRequest = { showWorkspaceDialog = false },
-            icon = { Icon(Icons.Filled.Hub, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
-            title = { Text("Shared Cloud Workspace") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        "All phones connected to the same Workspace ID and Join Code sync accounts, approvals, orders & Khata in real time.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = wsIdInput,
-                        onValueChange = { wsIdInput = it },
-                        label = { Text("Workspace ID") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = joinCodeInput,
-                        onValueChange = { joinCodeInput = it },
-                        label = { Text("Join Code") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onSwitchWorkspace(wsIdInput, joinCodeInput)
-                        showWorkspaceDialog = false
-                    },
-                    enabled = wsIdInput.isNotBlank() && joinCodeInput.isNotBlank()
-                ) {
-                    Text("Connect")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showWorkspaceDialog = false }) { Text("Cancel") }
-            }
-        )
-    }
 
     if (showRegisterDialog) {
         RetailerRegisterWithCredentialsDialog(
@@ -585,19 +537,19 @@ fun PlatformLoginScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Column {
                             Text(
-                                text = "Live Sync: ${snapshot.workspaceId}",
+                                text = "Encrypted Cloud Sync Active",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = "${snapshot.accounts.size} accounts • ${snapshot.pendingApprovalCount} pending approvals",
+                                text = "Real-time multi-device account & order sync enabled",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
-                    TextButton(onClick = { showWorkspaceDialog = true }) {
-                        Text("Hub")
+                    TextButton(onClick = onRefreshSync) {
+                        Text("Sync")
                     }
                 }
             }
@@ -715,24 +667,14 @@ fun PlatformLoginScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "Starter Directory",
+                        text = "Authorized Platform Access",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "• Dealer: arjun.dealer@meretail.in (Default: Dealer@123)",
+                        text = "Use the credentials issued by your administrator or register your retail shop using your dealer's invite code.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "• Retailer: ramesh.mart@meretail.in (Default: Retailer@123)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "• Admin access is restricted to the authorized owner email & password.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
@@ -751,7 +693,7 @@ fun RetailerRegisterWithCredentialsDialog(
     var phone by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
-    var dealerCode by remember { mutableStateOf(dealers.firstOrNull()?.dealerCode ?: "ME-DLR-101") }
+    var dealerCode by remember { mutableStateOf("") }
     var license by remember { mutableStateOf("") }
     var address by remember { mutableStateOf("") }
 

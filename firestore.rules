@@ -372,7 +372,7 @@ service cloud.firestore {
             'lineItems', 'acceptedAt', 'updatedAt'
           ]);
 
-        allow delete: if false;
+        allow delete: if isWorkspaceMember(workspaceId) && isValidId(orderId);
       }
 
       match /upi_payments/{paymentId} {

@@ -187,7 +187,30 @@ private fun AuthenticatedPlatformShell(currentUserId: String) {
 
                 is MePlatformUiState.Success -> {
                     val snapshot = state.data
-                    val loggedInAccount = snapshot.accounts.firstOrNull { it.id == loggedInAccountId }
+                    val rawLoggedInAccount = snapshot.accounts.firstOrNull { it.id == loggedInAccountId }
+                    val isAccountRevoked = loggedInAccountId != null && (
+                        rawLoggedInAccount == null ||
+                            (rawLoggedInAccount.role != UserRole.ADMIN.wire &&
+                                (rawLoggedInAccount.banned ||
+                                    ApprovalStatus.fromWire(rawLoggedInAccount.approvalStatus) != ApprovalStatus.APPROVED))
+                        )
+
+                    LaunchedEffect(
+                        loggedInAccountId,
+                        rawLoggedInAccount?.banned,
+                        rawLoggedInAccount?.approvalStatus
+                    ) {
+                        if (isAccountRevoked) {
+                            val reason = when {
+                                rawLoggedInAccount == null -> "Account was removed by Administrator."
+                                rawLoggedInAccount.banned -> "Account has been banned by Administrator."
+                                else -> "Account status is ${ApprovalStatus.fromWire(rawLoggedInAccount.approvalStatus).label}. Contact Admin."
+                            }
+                            viewModel.forceLockOutAccount(reason)
+                        }
+                    }
+
+                    val loggedInAccount = if (!isAccountRevoked) rawLoggedInAccount else null
 
                     if (loggedInAccount == null) {
                         PlatformLoginScreen(
@@ -223,6 +246,8 @@ private fun AuthenticatedPlatformShell(currentUserId: String) {
                     } else {
                         val navController = rememberNavController()
                         val byAdmin = snapshot.isImpersonating || snapshot.effectiveRole == UserRole.ADMIN
+                        val isAdminSession = snapshot.effectiveRole == UserRole.ADMIN
+                        val isDealerOrAdmin = snapshot.effectiveRole != UserRole.RETAILER
 
                         NavHost(
                             navController = navController,
@@ -259,6 +284,7 @@ private fun AuthenticatedPlatformShell(currentUserId: String) {
                                             onSuccess = { navController.popBackStack() }
                                         )
                                     },
+                                    onCancelPendingOrder = viewModel::cancelOwnPendingOrder,
                                     onBack = { navController.popBackStack() }
                                 )
                             }
@@ -278,6 +304,9 @@ private fun AuthenticatedPlatformShell(currentUserId: String) {
                             composable(AppRoutes.RETAILER_LEDGER) {
                                 RetailerLedgerScreen(
                                     snapshot = snapshot,
+                                    onExportFeedback = { msg ->
+                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                    },
                                     onBack = { navController.popBackStack() }
                                 )
                             }
@@ -290,10 +319,11 @@ private fun AuthenticatedPlatformShell(currentUserId: String) {
                             }
 
                             composable(AppRoutes.RETAILER_RANKING) {
-                                val dealerAccId = snapshot.dealers.firstOrNull()?.id
+                                val dealerAccId = snapshot.effectiveAccount?.id?.takeIf { snapshot.effectiveRole == UserRole.DEALER }
+                                    ?: snapshot.dealers.firstOrNull()?.id
                                 RankingLeaderboardScreen(
                                     snapshot = snapshot,
-                                    onToggleDealerRanking = if (snapshot.effectiveRole != UserRole.RETAILER && dealerAccId != null) {
+                                    onToggleDealerRanking = if (isDealerOrAdmin && dealerAccId != null) {
                                         { enabled -> viewModel.toggleDealerRanking(dealerAccId, enabled, byAdmin) }
                                     } else null,
                                     onBack = { navController.popBackStack() }
@@ -301,183 +331,257 @@ private fun AuthenticatedPlatformShell(currentUserId: String) {
                             }
 
                             composable(AppRoutes.DEALER_CASH_IN) {
-                                DealerCashInScreen(
-                                    snapshot = snapshot,
-                                    onPostCashIn = { dealerId, retailerId, amount, note ->
-                                        viewModel.postManualCashIn(dealerId, retailerId, amount, note, byAdmin)
-                                    },
-                                    onBack = { navController.popBackStack() }
-                                )
+                                if (!isDealerOrAdmin) {
+                                    LaunchedEffect(Unit) { navController.popBackStack(AppRoutes.HOME, inclusive = false) }
+                                } else {
+                                    DealerCashInScreen(
+                                        snapshot = snapshot,
+                                        onPostCashIn = { dealerId, retailerId, amount, note ->
+                                            viewModel.postManualCashIn(dealerId, retailerId, amount, note, byAdmin)
+                                        },
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
                             }
 
                             composable(AppRoutes.DEALER_CONFIRM_UPI) {
-                                DealerConfirmUpiScreen(
-                                    snapshot = snapshot,
-                                    onConfirmOrReject = { payment, confirm ->
-                                        viewModel.confirmOrRejectUpiPayment(payment, confirm, byAdmin)
-                                    },
-                                    onBack = { navController.popBackStack() }
-                                )
+                                if (!isDealerOrAdmin) {
+                                    LaunchedEffect(Unit) { navController.popBackStack(AppRoutes.HOME, inclusive = false) }
+                                } else {
+                                    DealerConfirmUpiScreen(
+                                        snapshot = snapshot,
+                                        onConfirmOrReject = { payment, confirm ->
+                                            viewModel.confirmOrRejectUpiPayment(payment, confirm, byAdmin)
+                                        },
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
                             }
 
                             composable(AppRoutes.DEALER_ORDERS) {
-                                DealerOrdersScreen(
-                                    snapshot = snapshot,
-                                    onAcceptOrder = { order, lines, mode, note ->
-                                        viewModel.acceptOrderWithNegotiation(order, lines, mode, note, byAdmin)
-                                    },
-                                    onUpdateOrderStatus = { order, status ->
-                                        viewModel.updateOrderStatus(order, status, byAdmin)
-                                    },
-                                    onBack = { navController.popBackStack() }
-                                )
+                                if (!isDealerOrAdmin) {
+                                    LaunchedEffect(Unit) { navController.popBackStack(AppRoutes.HOME, inclusive = false) }
+                                } else {
+                                    DealerOrdersScreen(
+                                        snapshot = snapshot,
+                                        onAcceptOrder = { order, lines, mode, note ->
+                                            viewModel.acceptOrderWithNegotiation(order, lines, mode, note, byAdmin)
+                                        },
+                                        onUpdateOrderStatus = { order, status ->
+                                            viewModel.updateOrderStatus(order, status, byAdmin)
+                                        },
+                                        onDeleteOrder = { order ->
+                                            viewModel.deleteOrder(order, byAdmin)
+                                        },
+                                        onSwitchLedgerMode = { entry ->
+                                            viewModel.switchLedgerMode(entry, byAdmin)
+                                        },
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
                             }
 
                             composable(AppRoutes.DEALER_LEDGER) {
-                                DealerLedgerCorrectionsScreen(
-                                    snapshot = snapshot,
-                                    onSwitchMode = { entry -> viewModel.switchLedgerMode(entry, byAdmin) },
-                                    onSoftDelete = { entry -> viewModel.softDeleteOrRestoreLedger(entry, restore = false, byAdmin = byAdmin) },
-                                    onBack = { navController.popBackStack() }
-                                )
+                                if (!isDealerOrAdmin) {
+                                    LaunchedEffect(Unit) { navController.popBackStack(AppRoutes.HOME, inclusive = false) }
+                                } else {
+                                    DealerLedgerCorrectionsScreen(
+                                        snapshot = snapshot,
+                                        onSwitchMode = { entry -> viewModel.switchLedgerMode(entry, byAdmin) },
+                                        onSoftDelete = { entry -> viewModel.softDeleteOrRestoreLedger(entry, restore = false, byAdmin = byAdmin) },
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
                             }
 
                             composable(AppRoutes.DEALER_RETAILER_LEDGERS) {
-                                DealerIndividualLedgersScreen(
-                                    snapshot = snapshot,
-                                    onSwitchMode = { entry -> viewModel.switchLedgerMode(entry, byAdmin) },
-                                    onSoftDelete = { entry -> viewModel.softDeleteOrRestoreLedger(entry, restore = false, byAdmin = byAdmin) },
-                                    onExportFeedback = { msg ->
-                                        scope.launch { snackbarHostState.showSnackbar(msg) }
-                                    },
-                                    onBack = { navController.popBackStack() }
-                                )
+                                if (!isDealerOrAdmin) {
+                                    LaunchedEffect(Unit) { navController.popBackStack(AppRoutes.HOME, inclusive = false) }
+                                } else {
+                                    DealerIndividualLedgersScreen(
+                                        snapshot = snapshot,
+                                        onSwitchMode = { entry -> viewModel.switchLedgerMode(entry, byAdmin) },
+                                        onSoftDelete = { entry -> viewModel.softDeleteOrRestoreLedger(entry, restore = false, byAdmin = byAdmin) },
+                                        onPostCashIn = { dealerId, retailerId, amount, note ->
+                                            viewModel.postManualCashIn(dealerId, retailerId, amount, note, byAdmin)
+                                        },
+                                        onExportFeedback = { msg ->
+                                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                                        },
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
                             }
 
                             composable(AppRoutes.DEALER_CATALOG) {
-                                DealerCatalogManagementScreen(
-                                    snapshot = snapshot,
-                                    onSaveItem = { id, dealerId, name, unit, price, qty, status, active ->
-                                        viewModel.saveCatalogItem(id, dealerId, name, unit, price, qty, status, active, null)
-                                    },
-                                    onBack = { navController.popBackStack() }
-                                )
+                                if (!isDealerOrAdmin) {
+                                    LaunchedEffect(Unit) { navController.popBackStack(AppRoutes.HOME, inclusive = false) }
+                                } else {
+                                    DealerCatalogManagementScreen(
+                                        snapshot = snapshot,
+                                        onSaveItem = { id, dealerId, name, unit, price, qty, status, active ->
+                                            viewModel.saveCatalogItem(id, dealerId, name, unit, price, qty, status, active, null)
+                                        },
+                                        onDeleteItem = { item -> viewModel.deleteCatalogItem(item, byAdmin) },
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
                             }
 
                             composable(AppRoutes.DEALER_OFFLINE_LIFTING) {
-                                DealerOfflineLiftingScreen(
-                                    snapshot = snapshot,
-                                    onRecordLifting = { dealerId, retailer, item, qty, price, mode, note ->
-                                        viewModel.recordOfflineLifting(dealerId, retailer, item, qty, price, mode, note, byAdmin)
-                                    },
-                                    onBack = { navController.popBackStack() }
-                                )
+                                if (!isDealerOrAdmin) {
+                                    LaunchedEffect(Unit) { navController.popBackStack(AppRoutes.HOME, inclusive = false) }
+                                } else {
+                                    DealerOfflineLiftingScreen(
+                                        snapshot = snapshot,
+                                        onRecordLifting = { dealerId, retailer, item, qty, price, mode, note ->
+                                            viewModel.recordOfflineLifting(dealerId, retailer, item, qty, price, mode, note, byAdmin)
+                                        },
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
                             }
 
                             composable(AppRoutes.DEALER_BANK_SWITCHER) {
-                                DealerBankSwitcherScreen(
-                                    snapshot = snapshot,
-                                    onSelectBank = { dealerId, bankId ->
-                                        viewModel.selectActiveBankAccount(dealerId, bankId, snapshot.bankAccounts, byAdmin)
-                                    },
-                                    onBack = { navController.popBackStack() }
-                                )
+                                if (!isDealerOrAdmin) {
+                                    LaunchedEffect(Unit) { navController.popBackStack(AppRoutes.HOME, inclusive = false) }
+                                } else {
+                                    DealerBankSwitcherScreen(
+                                        snapshot = snapshot,
+                                        onSelectBank = { dealerId, bankId ->
+                                            viewModel.selectActiveBankAccount(dealerId, bankId, snapshot.bankAccounts, byAdmin)
+                                        },
+                                        onSaveBank = viewModel::saveBankAccount,
+                                        onDeleteBank = { bank -> viewModel.deleteBankAccount(bank, byAdmin) },
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
                             }
 
                             composable(AppRoutes.ADMIN_GATEWAY) {
-                                AdminGatewayCommandScreen(
-                                    snapshot = snapshot,
-                                    onToggleEmergencyPause = { paused ->
-                                        val ws = snapshot.workspace
-                                        viewModel.saveAdsAndSystemControls(
-                                            ws.bannerTitle, ws.bannerImageUrl, ws.textAdLine,
-                                            ws.minApkVersion, paused,
-                                            snapshot.runtimeEndpoints.apiBaseUrl,
-                                            snapshot.runtimeEndpoints.paymentGatewayUrl
-                                        )
-                                    },
-                                    onSelectBank = { dealerId, bankId ->
-                                        viewModel.selectActiveBankAccount(dealerId, bankId, snapshot.bankAccounts, byAdmin = true)
-                                    },
-                                    onSaveBank = viewModel::saveBankAccount,
-                                    onBack = { navController.popBackStack() }
-                                )
+                                if (!isAdminSession) {
+                                    LaunchedEffect(Unit) { navController.popBackStack(AppRoutes.HOME, inclusive = false) }
+                                } else {
+                                    AdminGatewayCommandScreen(
+                                        snapshot = snapshot,
+                                        onToggleEmergencyPause = { paused ->
+                                            val ws = snapshot.workspace
+                                            viewModel.saveAdsAndSystemControls(
+                                                ws.bannerTitle, ws.bannerImageUrl, ws.textAdLine,
+                                                ws.minApkVersion, paused,
+                                                snapshot.runtimeEndpoints.apiBaseUrl,
+                                                snapshot.runtimeEndpoints.paymentGatewayUrl
+                                            )
+                                        },
+                                        onSelectBank = { dealerId, bankId ->
+                                            viewModel.selectActiveBankAccount(dealerId, bankId, snapshot.bankAccounts, byAdmin = true)
+                                        },
+                                        onSaveBank = viewModel::saveBankAccount,
+                                        onDeleteBank = { bank -> viewModel.deleteBankAccount(bank, byAdmin = true) },
+                                        onConfirmOrRejectUpi = { pay, confirm ->
+                                            viewModel.confirmOrRejectUpiPayment(pay, confirm, byAdmin = true)
+                                        },
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
                             }
 
                             composable(AppRoutes.ADMIN_USERS) {
-                                AdminUsersGovernanceScreen(
-                                    snapshot = snapshot,
-                                    onViewAs = { target ->
-                                        viewModel.startViewAs(target)
-                                        navController.popBackStack(AppRoutes.HOME, inclusive = false)
-                                    },
-                                    onUpdateGovernance = viewModel::updateAccountGovernance,
-                                    onCreateAccount = { name, shop, phone, email, password, role, code, dealerId, limit ->
-                                        viewModel.createOrRegisterAccount(
-                                            name, shop, phone, email, password, role, code, dealerId, limit,
-                                            null, null, ApprovalStatus.APPROVED
-                                        )
-                                    },
-                                    onDeleteAccount = viewModel::deletePlatformAccount,
-                                    onAdminResetPassword = viewModel::adminResetPassword,
-                                    onBack = { navController.popBackStack() }
-                                )
+                                if (!isAdminSession) {
+                                    LaunchedEffect(Unit) { navController.popBackStack(AppRoutes.HOME, inclusive = false) }
+                                } else {
+                                    AdminUsersGovernanceScreen(
+                                        snapshot = snapshot,
+                                        onViewAs = { target ->
+                                            viewModel.startViewAs(target)
+                                            navController.popBackStack(AppRoutes.HOME, inclusive = false)
+                                        },
+                                        onUpdateGovernance = viewModel::updateAccountGovernance,
+                                        onUpdateProfile = viewModel::updateAccountProfile,
+                                        onCreateAccount = { name, shop, phone, email, password, role, code, dealerId, limit ->
+                                            viewModel.createOrRegisterAccount(
+                                                name, shop, phone, email, password, role, code, dealerId, limit,
+                                                null, null, ApprovalStatus.APPROVED
+                                            )
+                                        },
+                                        onDeleteAccount = viewModel::deletePlatformAccount,
+                                        onAdminResetPassword = viewModel::adminResetPassword,
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
                             }
 
                             composable(AppRoutes.ADMIN_FLAGS) {
-                                AdminFeatureFlagsScreen(
-                                    snapshot = snapshot,
-                                    onSetFlag = viewModel::setFeatureFlag,
-                                    onBack = { navController.popBackStack() }
-                                )
+                                if (!isAdminSession) {
+                                    LaunchedEffect(Unit) { navController.popBackStack(AppRoutes.HOME, inclusive = false) }
+                                } else {
+                                    AdminFeatureFlagsScreen(
+                                        snapshot = snapshot,
+                                        onSetFlag = viewModel::setFeatureFlag,
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
                             }
 
                             composable(AppRoutes.ADMIN_ADS_LEDGER) {
-                                AdminAdsAndMasterLedgerScreen(
-                                    snapshot = snapshot,
-                                    onSaveAds = { title, url, ticker, minApk ->
-                                        viewModel.saveAdsAndSystemControls(
-                                            title, url, ticker, minApk,
-                                            snapshot.workspace.emergencyUpiPause,
-                                            snapshot.runtimeEndpoints.apiBaseUrl,
-                                            snapshot.runtimeEndpoints.paymentGatewayUrl
-                                        )
-                                    },
-                                    onRestoreLedger = { entry ->
-                                        viewModel.softDeleteOrRestoreLedger(entry, restore = true, byAdmin = true)
-                                    },
-                                    onOpenPromoStudio = { navController.navigate(AppRoutes.PROMO_STUDIO) },
-                                    onBack = { navController.popBackStack() }
-                                )
+                                if (!isAdminSession) {
+                                    LaunchedEffect(Unit) { navController.popBackStack(AppRoutes.HOME, inclusive = false) }
+                                } else {
+                                    AdminAdsAndMasterLedgerScreen(
+                                        snapshot = snapshot,
+                                        onSaveAds = { title, url, ticker, minApk ->
+                                            viewModel.saveAdsAndSystemControls(
+                                                title, url, ticker, minApk,
+                                                snapshot.workspace.emergencyUpiPause,
+                                                snapshot.runtimeEndpoints.apiBaseUrl,
+                                                snapshot.runtimeEndpoints.paymentGatewayUrl
+                                            )
+                                        },
+                                        onRestoreLedger = { entry ->
+                                            viewModel.softDeleteOrRestoreLedger(entry, restore = true, byAdmin = true)
+                                        },
+                                        onOpenPromoStudio = { navController.navigate(AppRoutes.PROMO_STUDIO) },
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
                             }
 
                             composable(AppRoutes.PROMO_STUDIO) {
-                                PromoStudioScreen(
-                                    snapshot = snapshot,
-                                    imageGenState = imageGenState,
-                                    onGenerateImage = viewModel::generatePromoImage,
-                                    onApplyToHomeBanner = { headline, localUri ->
-                                        viewModel.applyGeneratedBannerToHome(snapshot, headline, localUri)
-                                    },
-                                    onBack = { navController.popBackStack() }
-                                )
+                                if (!isDealerOrAdmin) {
+                                    LaunchedEffect(Unit) { navController.popBackStack(AppRoutes.HOME, inclusive = false) }
+                                } else {
+                                    PromoStudioScreen(
+                                        snapshot = snapshot,
+                                        imageGenState = imageGenState,
+                                        onGenerateImage = viewModel::generatePromoImage,
+                                        onApplyToHomeBanner = { headline, localUri ->
+                                            viewModel.applyGeneratedBannerToHome(snapshot, headline, localUri)
+                                        },
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
                             }
 
                             composable(AppRoutes.SETTINGS) {
-                                RuntimeSettingsScreen(
-                                    snapshot = snapshot,
-                                    loggedInAccount = loggedInAccount,
-                                    onChangePassword = viewModel::changeOwnPassword,
-                                    onSaveEndpoints = { apiBase, gwUrl ->
-                                        val ws = snapshot.workspace
-                                        viewModel.saveAdsAndSystemControls(
-                                            ws.bannerTitle, ws.bannerImageUrl, ws.textAdLine,
-                                            ws.minApkVersion, ws.emergencyUpiPause,
-                                            apiBase, gwUrl
-                                        )
-                                    },
-                                    onBack = { navController.popBackStack() }
-                                )
+                                if (!isAdminSession) {
+                                    LaunchedEffect(Unit) { navController.popBackStack(AppRoutes.HOME, inclusive = false) }
+                                } else {
+                                    RuntimeSettingsScreen(
+                                        snapshot = snapshot,
+                                        loggedInAccount = loggedInAccount,
+                                        onChangePassword = viewModel::changeOwnPassword,
+                                        onSaveEndpoints = { apiBase, gwUrl ->
+                                            val ws = snapshot.workspace
+                                            viewModel.saveAdsAndSystemControls(
+                                                ws.bannerTitle, ws.bannerImageUrl, ws.textAdLine,
+                                                ws.minApkVersion, ws.emergencyUpiPause,
+                                                apiBase, gwUrl
+                                            )
+                                        },
+                                        onSwitchWorkspace = viewModel::switchWorkspace,
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                }
                             }
                         }
                     }

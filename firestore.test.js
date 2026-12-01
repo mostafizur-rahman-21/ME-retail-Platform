@@ -162,4 +162,26 @@ test("Authenticated device with valid join code joins workspace and syncs accoun
       updatedAt: new Date(Date.now() - 1000),
     })
   );
+
+  // Order creation and deletion succeed for workspace members
+  await assertSucceeds(
+    aliceDb.collection("workspaces").doc(WS_ID).collection("orders").doc("ord_test").set({
+      userId: ALICE_UID,
+      orderNumber: "ME-9999",
+      dealerId: "dealer_1",
+      retailerId: "ret_phone2",
+      retailerName: "Two Shop",
+      status: "accepted",
+      paymentMode: "credit",
+      subtotal: 1000.0,
+      finalTotal: 1000.0,
+      dealerNote: "Mistakenly accepted",
+      lineItems: [],
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("workspaces").doc(WS_ID).collection("orders").doc("ord_test").delete()
+  );
 });

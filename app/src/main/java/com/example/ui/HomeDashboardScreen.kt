@@ -276,9 +276,19 @@ private fun buildRoleTiles(snapshot: DashboardSnapshot): List<HomeTileSpec> {
         return (flags[key] ?: FeatureState.ACTIVE) != FeatureState.HIDDEN
     }
 
-    val pendingOrderCount = snapshot.orders.count { it.status == "requested" }
+    val myDealerId = if (snapshot.effectiveRole == UserRole.DEALER) {
+        snapshot.effectiveAccount?.id ?: "dealer_1"
+    } else null
+
+    val pendingOrderCount = snapshot.orders.count {
+        it.status == "requested" && (myDealerId == null || it.dealerId == myDealerId)
+    }
     val pendingUpiCount = snapshot.upiPayments.count {
-        it.status == UpiPaymentStatus.PENDING_DEALER_CONFIRM.wire
+        (it.status == UpiPaymentStatus.PENDING_DEALER_CONFIRM.wire || it.status == UpiPaymentStatus.INITIATED.wire) &&
+            (myDealerId == null || it.dealerId == myDealerId)
+    }
+    val dealerRetailerCount = snapshot.retailers.count {
+        myDealerId == null || it.dealerId == myDealerId
     }
 
     val candidates = when (snapshot.effectiveRole) {
@@ -293,14 +303,14 @@ private fun buildRoleTiles(snapshot: DashboardSnapshot): List<HomeTileSpec> {
             ),
             HomeTileSpec(
                 title = "Pay UPI Due",
-                subtitle = "Settle via self-hosted gateway",
+                subtitle = "Settle via UPI checkout",
                 icon = Icons.Filled.QrCode2,
                 moduleKey = PlatformModules.UPI_PAY,
                 route = AppRoutes.RETAILER_PAY_UPI
             ),
             HomeTileSpec(
                 title = "Khata Ledger",
-                subtitle = "Dues, credits & statements",
+                subtitle = "Dues, credits & export",
                 icon = Icons.Filled.ReceiptLong,
                 moduleKey = PlatformModules.KHATA_LEDGER,
                 route = AppRoutes.RETAILER_LEDGER
@@ -357,7 +367,7 @@ private fun buildRoleTiles(snapshot: DashboardSnapshot): List<HomeTileSpec> {
                 icon = Icons.Filled.MenuBook,
                 moduleKey = PlatformModules.KHATA_LEDGER,
                 route = AppRoutes.DEALER_RETAILER_LEDGERS,
-                badgeCount = snapshot.retailers.size
+                badgeCount = dealerRetailerCount
             ),
             HomeTileSpec(
                 title = "Master Ledger",
@@ -368,7 +378,7 @@ private fun buildRoleTiles(snapshot: DashboardSnapshot): List<HomeTileSpec> {
             ),
             HomeTileSpec(
                 title = "Order Requests",
-                subtitle = "Negotiate price & Cash/Credit",
+                subtitle = "Negotiate, deliver or delete",
                 icon = Icons.Filled.LocalShipping,
                 moduleKey = PlatformModules.ORDER_REQUEST,
                 route = AppRoutes.DEALER_ORDERS,
@@ -376,14 +386,14 @@ private fun buildRoleTiles(snapshot: DashboardSnapshot): List<HomeTileSpec> {
             ),
             HomeTileSpec(
                 title = "Pay Account",
-                subtitle = "Switch active receiving UPI",
+                subtitle = "Manage & switch active UPI",
                 icon = Icons.Filled.AccountBalance,
                 moduleKey = null,
                 route = AppRoutes.DEALER_BANK_SWITCHER
             ),
             HomeTileSpec(
                 title = "Live Catalog",
-                subtitle = "Edit prices & stock status",
+                subtitle = "Add, edit, delete & stock",
                 icon = Icons.Filled.Inventory2,
                 moduleKey = PlatformModules.LIVE_CATALOG,
                 route = AppRoutes.DEALER_CATALOG
@@ -438,11 +448,40 @@ private fun buildRoleTiles(snapshot: DashboardSnapshot): List<HomeTileSpec> {
             ),
             HomeTileSpec(
                 title = "Users & View As",
-                subtitle = "Create, delete, approve & View As",
+                subtitle = "Create, edit, delete & View As",
                 icon = Icons.Filled.ManageAccounts,
                 moduleKey = null,
                 route = AppRoutes.ADMIN_USERS,
                 badgeCount = snapshot.pendingApprovalCount
+            ),
+            HomeTileSpec(
+                title = "Order Desk",
+                subtitle = "Negotiate, switch & delete orders",
+                icon = Icons.Filled.Assessment,
+                moduleKey = null,
+                route = AppRoutes.DEALER_ORDERS,
+                badgeCount = pendingOrderCount
+            ),
+            HomeTileSpec(
+                title = "Live Catalog",
+                subtitle = "Manage wholesale items & rates",
+                icon = Icons.Filled.Inventory2,
+                moduleKey = null,
+                route = AppRoutes.DEALER_CATALOG
+            ),
+            HomeTileSpec(
+                title = "Offline Lifting",
+                subtitle = "Walk-in & phone billing",
+                icon = Icons.Filled.PointOfSale,
+                moduleKey = null,
+                route = AppRoutes.DEALER_OFFLINE_LIFTING
+            ),
+            HomeTileSpec(
+                title = "Master Ledger",
+                subtitle = "Cash/Credit switch & corrections",
+                icon = Icons.Filled.ReceiptLong,
+                moduleKey = null,
+                route = AppRoutes.DEALER_LEDGER
             ),
             HomeTileSpec(
                 title = "Audit & Toggles",
@@ -452,7 +491,7 @@ private fun buildRoleTiles(snapshot: DashboardSnapshot): List<HomeTileSpec> {
                 route = AppRoutes.ADMIN_FLAGS
             ),
             HomeTileSpec(
-                title = "Home Ads & Ledger",
+                title = "Home Ads & Audit",
                 subtitle = "Broadcasts, restore & audit logs",
                 icon = Icons.Filled.Campaign,
                 moduleKey = null,
@@ -464,14 +503,6 @@ private fun buildRoleTiles(snapshot: DashboardSnapshot): List<HomeTileSpec> {
                 icon = Icons.Filled.AutoAwesome,
                 moduleKey = null,
                 route = AppRoutes.PROMO_STUDIO
-            ),
-            HomeTileSpec(
-                title = "Order Desk",
-                subtitle = "Negotiate & override orders",
-                icon = Icons.Filled.Assessment,
-                moduleKey = null,
-                route = AppRoutes.DEALER_ORDERS,
-                badgeCount = pendingOrderCount
             )
         )
     }

@@ -859,6 +859,67 @@ class MePlatformRepository(
         }
     }
 
+    suspend fun deleteOrderWithLedgerReversal(
+        workspaceId: String,
+        order: WholesaleOrder,
+        byAdmin: Boolean,
+        actorRole: String = if (byAdmin) "admin" else "dealer"
+    ): Result<Unit> {
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        val wsRef = workspaceDoc(workspaceId)
+        val orderRef = wsRef.collection("orders").document(order.id)
+        return try {
+            val linkedLedgerSnap = wsRef.collection("ledger_entries")
+                .whereEqualTo("orderId", order.id)
+                .get()
+                .await()
+
+            val batch = db.batch()
+            batch.delete(orderRef)
+            var reversedCount = 0
+            linkedLedgerSnap.documents.forEach { doc ->
+                if (doc.getBoolean("deleted") != true) {
+                    batch.update(
+                        doc.reference,
+                        mapOf(
+                            "deleted" to true,
+                            "deletedAt" to FieldValue.serverTimestamp(),
+                            "note" to "Reversed: Order #${order.orderNumber} deleted".take(300),
+                            "byAdmin" to byAdmin,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    reversedCount++
+                }
+            }
+
+            val adminTag = if (byAdmin) " [By Admin]" else ""
+            val auditRef = wsRef.collection("audit_logs").document()
+            batch.set(
+                auditRef,
+                mapOf(
+                    "userId" to uid,
+                    "actorName" to (auth.currentUser?.displayName ?: actorRole.replaceFirstChar { it.uppercase() }).take(80),
+                    "actorRole" to actorRole.take(30),
+                    "action" to if (actorRole == "retailer") "CANCEL_PENDING_ORDER" else "DELETE_ORDER",
+                    "targetType" to "order",
+                    "targetId" to order.id,
+                    "beforeSummary" to "order=${order.orderNumber},status=${order.status},total=${order.finalTotal}",
+                    "afterSummary" to "deleted,reversedLedgerEntries=$reversedCount$adminTag".take(500),
+                    "byAdmin" to byAdmin,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, orderRef.path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun createUpiPayment(
         workspaceId: String,
         dealerId: String,
@@ -1223,6 +1284,36 @@ class MePlatformRepository(
         }
     }
 
+    suspend fun deleteCatalogItem(
+        workspaceId: String,
+        item: CatalogItem,
+        byAdmin: Boolean
+    ): Result<Unit> {
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        val docRef = workspaceDoc(workspaceId).collection("items").document(item.id)
+        return try {
+            docRef.delete().await()
+            appendAuditLog(
+                workspaceId = workspaceId,
+                uid = uid,
+                actorName = auth.currentUser?.displayName ?: "Dealer",
+                actorRole = if (byAdmin) "admin" else "dealer",
+                action = "DELETE_CATALOG_ITEM",
+                targetType = "item",
+                targetId = item.id,
+                beforeSummary = "name=${item.name},price=${item.livePrice}",
+                afterSummary = "deleted",
+                byAdmin = byAdmin
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun recordOfflineLifting(
         workspaceId: String,
         dealerId: String,
@@ -1386,6 +1477,36 @@ class MePlatformRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteBankAccount(
+        workspaceId: String,
+        bank: DealerBankAccount,
+        byAdmin: Boolean
+    ): Result<Unit> {
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        val docRef = workspaceDoc(workspaceId).collection("bank_accounts").document(bank.id)
+        return try {
+            docRef.delete().await()
+            appendAuditLog(
+                workspaceId = workspaceId,
+                uid = uid,
+                actorName = auth.currentUser?.displayName ?: "Admin",
+                actorRole = if (byAdmin) "admin" else "dealer",
+                action = "DELETE_UPI_BANK",
+                targetType = "bank_account",
+                targetId = bank.id,
+                beforeSummary = "label=${bank.label},upi=${bank.upiId}",
+                afterSummary = "deleted",
+                byAdmin = byAdmin
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docRef.path)
             Result.failure(e)
         }
     }
@@ -1602,6 +1723,87 @@ class MePlatformRepository(
                 targetId = account.id,
                 beforeSummary = "status=${account.approvalStatus},limit=${account.creditLimit},banned=${account.banned}",
                 afterSummary = "status=${approvalStatus?.wire ?: account.approvalStatus},limit=${creditLimit ?: account.creditLimit},banned=${banned ?: account.banned}",
+                byAdmin = true
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docRef.path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateAccountProfile(
+        workspaceId: String,
+        account: PlatformAccount,
+        name: String,
+        shopName: String,
+        phone: String,
+        email: String,
+        role: UserRole,
+        dealerCode: String?,
+        dealerId: String?,
+        creditLimit: Double,
+        licenseDetails: String?,
+        address: String?
+    ): Result<Unit> {
+        val uid = runCatching { requireUserId() }.getOrElse { return Result.failure(it) }
+        val accountsCol = workspaceDoc(workspaceId).collection("accounts")
+        val docRef = accountsCol.document(account.id)
+        return try {
+            val cleanEmail = email.trim().lowercase(Locale.US)
+            require(name.isNotBlank()) { "Name required" }
+            require(shopName.isNotBlank()) { "Shop name required" }
+            require(phone.length >= 3) { "Valid phone required" }
+            require(cleanEmail.contains("@")) { "Valid email address required" }
+            require(account.role != UserRole.ADMIN.wire && role != UserRole.ADMIN && !cleanEmail.equals(AppConfig.ADMIN_EMAIL, ignoreCase = true)) {
+                "Primary Admin account email and role cannot be reassigned."
+            }
+            if (!cleanEmail.equals(account.email, ignoreCase = true)) {
+                val dupSnap = accountsCol.whereEqualTo("email", cleanEmail).get().await()
+                require(dupSnap.documents.none { it.id != account.id }) {
+                    "Another account already uses email $cleanEmail."
+                }
+            }
+
+            val updates = mutableMapOf<String, Any>(
+                "name" to name.trim().take(80),
+                "shopName" to shopName.trim().take(100),
+                "phone" to phone.trim().take(25),
+                "email" to cleanEmail.take(120),
+                "role" to role.wire,
+                "creditLimit" to creditLimit.coerceAtLeast(0.0),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val cleanDealerCode = dealerCode?.trim()?.takeIf { it.isNotEmpty() }?.take(40)
+            if (cleanDealerCode != null && role == UserRole.DEALER) {
+                updates["dealerCode"] = cleanDealerCode
+            } else {
+                updates["dealerCode"] = FieldValue.delete()
+            }
+            val cleanDealerId = dealerId?.trim()?.takeIf { it.isNotEmpty() }?.take(128)
+            if (cleanDealerId != null && role == UserRole.RETAILER) {
+                updates["dealerId"] = cleanDealerId
+            } else {
+                updates["dealerId"] = FieldValue.delete()
+            }
+            val cleanLicense = licenseDetails?.trim()?.takeIf { it.isNotEmpty() }?.take(200)
+            if (cleanLicense != null) updates["licenseDetails"] = cleanLicense else updates["licenseDetails"] = FieldValue.delete()
+            val cleanAddress = address?.trim()?.takeIf { it.isNotEmpty() }?.take(240)
+            if (cleanAddress != null) updates["address"] = cleanAddress else updates["address"] = FieldValue.delete()
+
+            docRef.update(updates).await()
+            appendAuditLog(
+                workspaceId = workspaceId,
+                uid = uid,
+                actorName = auth.currentUser?.displayName ?: "Admin",
+                actorRole = "admin",
+                action = "UPDATE_ACCOUNT_PROFILE",
+                targetType = "account",
+                targetId = account.id,
+                beforeSummary = "name=${account.name},email=${account.email},role=${account.role},limit=${account.creditLimit}",
+                afterSummary = "name=${name.trim()},email=$cleanEmail,role=${role.wire},limit=$creditLimit",
                 byAdmin = true
             )
             Result.success(Unit)

@@ -39,6 +39,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -190,15 +191,17 @@ fun MeTopIdentityHeader(
                     tint = Color.White
                 )
             }
-            IconButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.testTag("settings_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Settings,
-                    contentDescription = "Runtime Config & Settings",
-                    tint = Color.White
-                )
+            if (snapshot.effectiveRole == UserRole.ADMIN) {
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.testTag("settings_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Settings,
+                        contentDescription = "Runtime Config & Settings",
+                        tint = Color.White
+                    )
+                }
             }
             IconButton(
                 onClick = onSignOut,
@@ -519,6 +522,37 @@ fun SummaryMetricsRectangleCard(
                         label = "Pending UPI",
                         value = formatInr(summary.pendingUpiAmount),
                         modifier = Modifier.weight(1f)
+                    )
+                }
+                if (summary.creditLimit > 0.0) {
+                    val ratio = (summary.balanceDue / summary.creditLimit).toFloat().coerceIn(0f, 1f)
+                    val pct = ((summary.balanceDue / summary.creditLimit) * 100.0).toInt().coerceAtLeast(0)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (snapshot.effectiveRole == UserRole.RETAILER) "Credit Utilization" else "Network Credit Utilization",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "$pct%",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (summary.isOverLimit) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    LinearProgressIndicator(
+                        progress = { ratio },
+                        color = if (summary.isOverLimit) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                        trackColor = semantics.tileSurfaceTint,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(4.dp))
                     )
                 }
             }

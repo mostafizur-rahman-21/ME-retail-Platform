@@ -5,8 +5,11 @@ import android.content.Intent
 import android.net.Uri
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,15 +25,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ShoppingCartCheckout
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material3.AlertDialog
@@ -38,6 +46,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.core.LedgerExportFormatter
 import com.example.core.formatInr
 import com.example.model.FeatureState
 import com.example.model.LedgerEntryType
@@ -74,12 +84,14 @@ import com.example.model.OrderStatus
 import com.example.model.PlatformModules
 import com.example.model.StockStatus
 import com.example.model.UpiPaymentStatus
+import com.example.model.WholesaleOrder
 import com.example.ui.theme.LocalMeSemanticColors
 
 @Composable
 fun RetailerCatalogScreen(
     snapshot: DashboardSnapshot,
     onSubmitOrder: (dealerId: String, lines: List<OrderLineItem>) -> Unit,
+    onCancelPendingOrder: (WholesaleOrder) -> Unit,
     onBack: () -> Unit
 ) {
     val semantics = LocalMeSemanticColors.current
@@ -89,6 +101,33 @@ fun RetailerCatalogScreen(
     val dealerId = retailer?.dealerId ?: snapshot.dealers.firstOrNull()?.id ?: "dealer_1"
     val dealerItems = snapshot.items.filter { it.dealerId == dealerId && it.active }
     val qtyMap = remember { mutableStateMapOf<String, Long>() }
+    var searchQuery by remember { mutableStateOf("") }
+    var orderToCancel by remember { mutableStateOf<WholesaleOrder?>(null) }
+
+    val filteredItems = dealerItems.filter {
+        searchQuery.isBlank() || it.name.contains(searchQuery, ignoreCase = true) || it.unit.contains(searchQuery, ignoreCase = true)
+    }
+
+    if (orderToCancel != null) {
+        val target = orderToCancel!!
+        AlertDialog(
+            onDismissRequest = { orderToCancel = null },
+            title = { Text("Cancel Order ${target.orderNumber}?") },
+            text = { Text("Withdraw this pending restock request (${formatInr(target.finalTotal)}) before dealer approval?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onCancelPendingOrder(target)
+                        orderToCancel = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text("Withdraw Order") }
+            },
+            dismissButton = {
+                TextButton(onClick = { orderToCancel = null }) { Text("Keep") }
+            }
+        )
+    }
 
     val cartLines = dealerItems.mapNotNull { item ->
         val q = qtyMap[item.id] ?: 0L
@@ -139,7 +178,17 @@ fun RetailerCatalogScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(dealerItems, key = { it.id }) { item ->
+            item {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    label = { Text("Search Wholesale Items") },
+                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            items(filteredItems, key = { it.id }) { item ->
                 val stock = StockStatus.fromWire(item.stockStatus)
                 val qty = qtyMap[item.id] ?: 0L
                 val canOrderItem = stock != StockStatus.OUT_OF_STOCK && writeAllowed
@@ -247,13 +296,24 @@ fun RetailerCatalogScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Surface(color = semantics.tileSurfaceTint, shape = RoundedCornerShape(8.dp)) {
-                                Text(
-                                    text = status.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Surface(color = semantics.tileSurfaceTint, shape = RoundedCornerShape(8.dp)) {
+                                    Text(
+                                        text = status.label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                                if (status == OrderStatus.REQUESTED && featureState == FeatureState.ACTIVE) {
+                                    IconButton(onClick = { orderToCancel = ord }) {
+                                        Icon(
+                                            imageVector = Icons.Filled.DeleteOutline,
+                                            contentDescription = "Cancel Pending Order",
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -605,10 +665,38 @@ fun RetailerPayUpiScreen(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            "Gateway: ${snapshot.runtimeEndpoints.paymentGatewayUrl}",
+                            "Verified Merchant Settlement • Instant Khata Verification",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        val due = snapshot.retailerSummary.balanceDue
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (due > 0.0) {
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { amountText = due.toInt().toString() },
+                                    label = { Text("Full Due (${formatInr(due)})") }
+                                )
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { amountText = (due / 2.0).toInt().coerceAtLeast(1).toString() },
+                                    label = { Text("50% Due") }
+                                )
+                            }
+                            FilterChip(
+                                selected = false,
+                                onClick = { amountText = "5000" },
+                                label = { Text("₹5,000") }
+                            )
+                            FilterChip(
+                                selected = false,
+                                onClick = { amountText = "10000" },
+                                label = { Text("₹10,000") }
+                            )
+                        }
                         OutlinedTextField(
                             value = amountText,
                             onValueChange = { amountText = it },
@@ -714,12 +802,32 @@ fun RetailerPayUpiScreen(
 @Composable
 fun RetailerLedgerScreen(
     snapshot: DashboardSnapshot,
+    onExportFeedback: (String) -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val semantics = LocalMeSemanticColors.current
-    val retailerId = snapshot.effectiveAccount?.id
+    val retailer = snapshot.effectiveAccount
+    val retailerId = retailer?.id
     val summary = snapshot.retailerSummary
     val entries = snapshot.ledgerEntries.filter { !it.deleted && (retailerId == null || it.retailerId == retailerId) }
+
+    val csvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null && retailer != null) {
+            runCatching {
+                val csv = LedgerExportFormatter.buildCsvStatement(retailer, summary, entries)
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(csv.toByteArray(Charsets.UTF_8))
+                }
+            }.onSuccess {
+                onExportFeedback("Exported Khata statement CSV")
+            }.onFailure {
+                onExportFeedback("Export failed: ${it.localizedMessage ?: "Unknown error"}")
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -758,6 +866,38 @@ fun RetailerLedgerScreen(
                         LedgerStatRow("Pending UPI Approvals", formatInr(summary.pendingUpiAmount))
                         LedgerStatRow("Approved Credit Limit", formatInr(summary.creditLimit))
                         LedgerStatRow("Available Credit", formatInr(summary.availableCredit))
+                        if (retailer != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val textStatement = LedgerExportFormatter.buildTextStatement(retailer, summary, entries)
+                                        val share = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_SUBJECT, "${retailer.shopName} Khata Statement")
+                                            putExtra(Intent.EXTRA_TEXT, textStatement)
+                                        }
+                                        context.startActivity(Intent.createChooser(share, "Share My Khata Statement"))
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Filled.Share, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Share")
+                                }
+                                Button(
+                                    onClick = {
+                                        val safeName = retailer.shopName.replace(Regex("[^a-zA-Z0-9_-]"), "_").lowercase()
+                                        csvLauncher.launch("my_khata_${safeName}.csv")
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Filled.Download, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Export CSV")
+                                }
+                            }
+                        }
                     }
                 }
             }

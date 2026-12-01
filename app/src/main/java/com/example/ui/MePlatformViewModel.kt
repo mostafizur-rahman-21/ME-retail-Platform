@@ -423,6 +423,16 @@ class MePlatformViewModel(
         _creditPopupDismissedForSession.value = false
     }
 
+    fun forceLockOutAccount(reason: String) {
+        if (_loggedInPlatformAccountId.value != null) {
+            _impersonatingAccountId.value = null
+            _loggedInPlatformAccountId.value = null
+            _creditPopupDismissedForSession.value = false
+            _platformLoginError.value = reason
+            _snackbarMessage.value = reason
+        }
+    }
+
     fun changeOwnPassword(
         account: PlatformAccount,
         currentPassword: String,
@@ -628,6 +638,38 @@ class MePlatformViewModel(
         }
     }
 
+    fun deleteOrder(order: WholesaleOrder, byAdmin: Boolean) {
+        viewModelScope.launch {
+            repository.deleteOrderWithLedgerReversal(
+                workspaceId = activeWorkspaceId(),
+                order = order,
+                byAdmin = byAdmin,
+                actorRole = if (byAdmin) "admin" else "dealer"
+            )
+                .onSuccess {
+                    _snackbarMessage.value = "Deleted order ${order.orderNumber} & reversed any linked Khata entry"
+                }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to delete order" }
+        }
+    }
+
+    fun cancelOwnPendingOrder(order: WholesaleOrder) {
+        if (order.status != OrderStatus.REQUESTED.wire) {
+            _snackbarMessage.value = "Only pending orders can be cancelled. Contact your dealer."
+            return
+        }
+        viewModelScope.launch {
+            repository.deleteOrderWithLedgerReversal(
+                workspaceId = activeWorkspaceId(),
+                order = order,
+                byAdmin = false,
+                actorRole = "retailer"
+            )
+                .onSuccess { _snackbarMessage.value = "Cancelled pending order ${order.orderNumber}" }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to cancel order" }
+        }
+    }
+
     fun switchLedgerMode(entry: LedgerEntry, byAdmin: Boolean) {
         viewModelScope.launch {
             repository.switchOrderLedgerMode(activeWorkspaceId(), entry, byAdmin)
@@ -661,6 +703,14 @@ class MePlatformViewModel(
             repository.saveCatalogItem(activeWorkspaceId(), existingId, dealerId, name, unit, livePrice, stockQty, stockStatus, active, imageUrl)
                 .onSuccess { _snackbarMessage.value = "Catalog item saved" }
                 .onFailure { _snackbarMessage.value = it.localizedMessage }
+        }
+    }
+
+    fun deleteCatalogItem(item: CatalogItem, byAdmin: Boolean) {
+        viewModelScope.launch {
+            repository.deleteCatalogItem(activeWorkspaceId(), item, byAdmin)
+                .onSuccess { _snackbarMessage.value = "Removed '${item.name}' from catalog" }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to delete item" }
         }
     }
 
@@ -702,6 +752,14 @@ class MePlatformViewModel(
             repository.saveBankAccount(activeWorkspaceId(), existingId, dealerId, label, upiId, dailyLimit, active, selected)
                 .onSuccess { _snackbarMessage.value = "UPI bank account saved" }
                 .onFailure { _snackbarMessage.value = it.localizedMessage }
+        }
+    }
+
+    fun deleteBankAccount(bank: DealerBankAccount, byAdmin: Boolean) {
+        viewModelScope.launch {
+            repository.deleteBankAccount(activeWorkspaceId(), bank, byAdmin)
+                .onSuccess { _snackbarMessage.value = "Removed UPI bank '${bank.label}'" }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Failed to delete bank" }
         }
     }
 
@@ -756,6 +814,29 @@ class MePlatformViewModel(
             repository.updateAccountGovernance(activeWorkspaceId(), account, approvalStatus, creditLimit, banned, clearDeviceLock)
                 .onSuccess { _snackbarMessage.value = "Updated governance for ${account.name}" }
                 .onFailure { _snackbarMessage.value = it.localizedMessage }
+        }
+    }
+
+    fun updateAccountProfile(
+        account: PlatformAccount,
+        name: String,
+        shopName: String,
+        phone: String,
+        email: String,
+        role: UserRole,
+        dealerCode: String?,
+        dealerId: String?,
+        creditLimit: Double,
+        licenseDetails: String?,
+        address: String?
+    ) {
+        viewModelScope.launch {
+            repository.updateAccountProfile(
+                activeWorkspaceId(), account, name, shopName, phone, email,
+                role, dealerCode, dealerId, creditLimit, licenseDetails, address
+            )
+                .onSuccess { _snackbarMessage.value = "Saved profile updates for $name" }
+                .onFailure { _snackbarMessage.value = it.localizedMessage ?: "Profile update failed" }
         }
     }
 
